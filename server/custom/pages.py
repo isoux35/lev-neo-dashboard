@@ -5,6 +5,7 @@ from __future__ import annotations
 import calendar
 import email.utils
 import html
+from html.parser import HTMLParser
 import os
 import re
 import threading
@@ -51,6 +52,7 @@ class NewsItem:
     title: str
     summary: str
     published: datetime | None
+    link: str = ""
 
 
 class _NewsCache:
@@ -112,7 +114,8 @@ def _fetch_all_feeds() -> list[NewsItem]:
                 seen.add(title.lower())
                 desc = _clean_text(el.findtext("description"))
                 pub = _parse_pubdate(el.findtext("pubDate"))
-                items.append(NewsItem(source=tag, title=title, summary=desc, published=pub))
+                link = (el.findtext("link") or "").strip()
+                items.append(NewsItem(source=tag, title=title, summary=desc, published=pub, link=link))
                 taken += 1
                 if taken >= limit:
                     break
@@ -179,11 +182,12 @@ def _draw_chrome(
     now: datetime,
     page: int,
     updated_dt: datetime | None,
+    foot_left: str | None = None,
 ) -> None:
     draw.rectangle([0, 0, CW, 62], fill=BLACK)
-    f_hdr = load_font("bold", 25)
-    f_sub = load_font("medium", 19)
-    draw.text((24, 15), _greeting(now.hour), fill=WHITE, font=f_hdr)
+    f_hdr = load_font("bold", 28)
+    f_sub = load_font("bold", 21)
+    draw.text((24, 13), _greeting(now.hour), fill=WHITE, font=f_hdr)
 
     dot_x0 = 478
     for idx in range(1, 5):
@@ -196,18 +200,18 @@ def _draw_chrome(
 
     right_hdr = f"{settings.location.name}  ·  {now:%a, %b %-d}"
     rhb = draw.textbbox((0, 0), right_hdr, font=f_sub)
-    draw.text((CW - 24 - (rhb[2] - rhb[0]), 19), right_hdr, fill=WHITE, font=f_sub)
+    draw.text((CW - 24 - (rhb[2] - rhb[0]), 18), right_hdr, fill=WHITE, font=f_sub)
 
-    f_foot = load_font("medium", 17)
+    f_foot = load_font("bold", 18)
     labels = {1: "Today", 2: "Calendar", 3: "5-Day", 4: "News"}
     nxt = labels[(page % 4) + 1]
     prv = labels[((page + 2) % 4) + 1]
-    draw.text((24, 725), f"◀ {prv}   ·   {nxt} ▶   ·   Home: books", fill=50, font=f_foot)
+    draw.text((24, 725), foot_left or f"◀ {prv}   ·   {nxt} ▶   ·   Home: books", fill=BLACK, font=f_foot)
     if updated_dt is not None:
         upd_local = updated_dt.astimezone(now.tzinfo)
         right_foot = f"Updated {format_clock(upd_local, settings.display.time_format)}"
         rfb = draw.textbbox((0, 0), right_foot, font=f_foot)
-        draw.text((CW - 24 - (rfb[2] - rfb[0]), 725), right_foot, fill=50, font=f_foot)
+        draw.text((CW - 24 - (rfb[2] - rfb[0]), 725), right_foot, fill=BLACK, font=f_foot)
 
 
 def _next_slots(snapshot: WeatherSnapshot, now: datetime, count: int = 6) -> list[HourlyForecast]:
@@ -231,82 +235,90 @@ def render_page_today(snapshot: WeatherSnapshot, settings: Settings, now: dateti
 
     draw.line([(542, 76), (542, 404)], fill=LIGHT_GRAY, width=2)
 
-    draw_icon(draw, cur.condition, (24, 82, 140, 198), night=_is_night(now, snapshot))
-    f_temp = load_font("display", 110)
-    draw.text((156, 66), format_temperature(cur.temperature), fill=BLACK, font=f_temp)
+    draw_icon(draw, cur.condition, (24, 80, 146, 202), night=_is_night(now, snapshot))
+    f_temp = load_font("display", 126)
+    draw.text((158, 54), format_temperature(cur.temperature), fill=BLACK, font=f_temp)
 
-    f_cond = load_font("bold", 30)
-    draw.text((158, 200), CONDITION_LABELS.get(cur.condition, "—"), fill=BLACK, font=f_cond)
+    f_cond = load_font("bold", 34)
+    draw.text((160, 198), CONDITION_LABELS.get(cur.condition, "—"), fill=BLACK, font=f_cond)
 
-    f_meta = load_font("bold", 22)
+    f_meta = load_font("bold", 25)
     parts: list[str] = []
     if cur.feels_like is not None:
         parts.append(f"Feels {format_temperature(cur.feels_like)}")
     if today is not None:
         parts.append(f"H {format_temperature(today.temperature_high)} / L {format_temperature(today.temperature_low)}")
-    draw.text((24, 244), "   ·   ".join(parts), fill=45, font=f_meta)
+    draw.text((24, 246), "   ·   ".join(parts), fill=BLACK, font=f_meta)
 
     wear, alert = _door_advice(snapshot, settings)
-    draw.rounded_rectangle([24, 286, 524, 396], radius=10, fill=WHITE, outline=BLACK, width=2)
-    draw.rounded_rectangle([24, 286, 524, 336], radius=10, fill=BLACK)
-    draw.rectangle([24, 322, 524, 336], fill=BLACK)
-    f_wear = fit_font(draw, wear, "bold", 22, 470, min_size=15)
+    draw.rounded_rectangle([24, 290, 524, 398], radius=10, fill=WHITE, outline=BLACK, width=2)
+    draw.rounded_rectangle([24, 290, 524, 340], radius=10, fill=BLACK)
+    draw.rectangle([24, 326, 524, 340], fill=BLACK)
+    f_wear = fit_font(draw, wear, "bold", 24, 470, min_size=16)
     wb = draw.textbbox((0, 0), wear, font=f_wear)
-    draw.text((24 + (500 - (wb[2] - wb[0])) // 2, 298), wear, fill=WHITE, font=f_wear)
-    f_alert = fit_font(draw, alert, "bold", 21, 470, min_size=15)
+    draw.text((24 + (500 - (wb[2] - wb[0])) // 2, 300), wear, fill=WHITE, font=f_wear)
+    f_alert = fit_font(draw, alert, "bold", 23, 470, min_size=16)
     ab = draw.textbbox((0, 0), alert, font=f_alert)
-    draw.text((24 + (500 - (ab[2] - ab[0])) // 2, 353), alert, fill=BLACK, font=f_alert)
+    draw.text((24 + (500 - (ab[2] - ab[0])) // 2, 355), alert, fill=BLACK, font=f_alert)
 
-    f_clock = load_font("display", 58)
+    f_clock = load_font("display", 92)
     clock_str = format_clock(now, settings.display.time_format)
+    bb0 = draw.textbbox((0, 0), "0123456789:", font=f_clock)
     cb = draw.textbbox((0, 0), clock_str, font=f_clock)
-    draw.text((CW - 24 - (cb[2] - cb[0]), 70), clock_str, fill=BLACK, font=f_clock)
+    draw.text((CW - 24 - (cb[2] - cb[0]), 80 - bb0[1]), clock_str, fill=BLACK, font=f_clock)
 
-    f_lbl = load_font("medium", 16)
-    f_val = load_font("bold", 22)
+    f_lbl = load_font("bold", 18)
+    f_val = load_font("bold", 30)
     wind_unit = "km/h" if settings.units.wind == "kmh" else settings.units.wind
     wind_val = f"{round(cur.wind_speed)} {wind_unit}" if cur.wind_speed is not None else "—"
     pop_val = f"{round(cur.precipitation_probability)}%" if cur.precipitation_probability is not None else "0%"
     hum_val = f"{round(cur.humidity_percent)}%" if cur.humidity_percent is not None else "—"
     uv_val = f"{round(cur.uv_index)}" if cur.uv_index is not None else "—"
 
-    draw_wind(draw, (562, 150, 588, 176), ink=BLACK)
-    draw.text((596, 140), "Wind", fill=DARK_GRAY, font=f_lbl)
-    draw.text((596, 159), wind_val, fill=BLACK, font=f_val)
+    draw_wind(draw, (562, 184, 590, 212), ink=BLACK)
+    draw.text((598, 174), "Wind", fill=40, font=f_lbl)
+    draw.text((598, 196), wind_val, fill=BLACK, font=f_val)
 
-    draw_drop(draw, (782, 150, 804, 176), ink=BLACK)
-    draw.text((812, 140), "Rain", fill=DARK_GRAY, font=f_lbl)
-    draw.text((812, 159), pop_val, fill=BLACK, font=f_val)
+    draw_drop(draw, (780, 184, 804, 212), ink=BLACK)
+    draw.text((812, 174), "Rain", fill=40, font=f_lbl)
+    draw.text((812, 196), pop_val, fill=BLACK, font=f_val)
 
-    draw.text((596, 198), "Humidity", fill=DARK_GRAY, font=f_lbl)
-    draw.text((596, 217), hum_val, fill=BLACK, font=f_val)
+    draw.text((598, 246), "Humidity", fill=40, font=f_lbl)
+    draw.text((598, 268), hum_val, fill=BLACK, font=f_val)
 
-    draw.text((812, 198), "UV Index", fill=DARK_GRAY, font=f_lbl)
-    draw.text((812, 217), uv_val, fill=BLACK, font=f_val)
+    draw.text((812, 246), "UV Index", fill=40, font=f_lbl)
+    draw.text((812, 268), uv_val, fill=BLACK, font=f_val)
 
+    draw.line([(560, 326), (1000, 326)], fill=LIGHT_GRAY, width=2)
     if snapshot.sun is not None:
-        draw_sun_arc(
-            draw,
-            (562, 254, 1000, 402),
-            snapshot.sun,
-            now,
-            settings.location.tzinfo,
-            settings.display.time_format,
-            scale=0.55,
-        )
+        sr_dt = snapshot.sun.sunrise.astimezone(now.tzinfo)
+        ss_dt = snapshot.sun.sunset.astimezone(now.tzinfo)
+        f_sun = load_font("bold", 24)
+        sr_str = f"Sunrise {format_clock(sr_dt, settings.display.time_format)}"
+        ss_str = f"Sunset {format_clock(ss_dt, settings.display.time_format)}"
+        draw.text((562, 338), sr_str, fill=BLACK, font=f_sun)
+        ssb = draw.textbbox((0, 0), ss_str, font=f_sun)
+        draw.text((1000 - (ssb[2] - ssb[0]), 338), ss_str, fill=BLACK, font=f_sun)
 
-    # Bottom half: HOURLY OUTLOOK (y: 416..714)
+        total_s = max(1.0, (ss_dt - sr_dt).total_seconds())
+        frac = max(0.0, min(1.0, (now - sr_dt).total_seconds() / total_s))
+        draw.rounded_rectangle([562, 376, 1000, 390], radius=7, fill=PALE_GRAY, outline=BLACK, width=2)
+        fill_x = 562 + int(round((1000 - 562) * frac))
+        if fill_x > 570:
+            draw.rounded_rectangle([562, 376, fill_x, 390], radius=7, fill=BLACK)
+
+    # Bottom half: HOURLY OUTLOOK (y: 412..714)
     draw.line([(24, 412), (CW - 24, 412)], fill=BLACK, width=2)
-    f_sec = load_font("bold", 16)
-    draw.text((24, 422), "TODAY\u2019S HOURLY OUTLOOK", fill=50, font=f_sec)
+    f_sec = load_font("bold", 18)
+    draw.text((24, 420), "TODAY\u2019S HOURLY OUTLOOK", fill=BLACK, font=f_sec)
 
-    slots = _next_slots(snapshot, now, count=6)
+    slots = _next_slots(snapshot, now, count=5)
     if slots:
         col_left, col_right = 24, CW - 24
         col_w = (col_right - col_left) / len(slots)
-        f_hr = load_font("bold", 20)
-        f_ht = load_font("bold", 25)
-        f_hp = load_font("bold", 18)
+        f_hr = load_font("bold", 24)
+        f_ht = load_font("bold", 32)
+        f_hp = load_font("bold", 22)
 
         temps = [s.temperature for s in slots]
         tmin, tmax = min(temps), max(temps)
@@ -319,31 +331,31 @@ def render_page_today(snapshot: WeatherSnapshot, settings: Settings, now: dateti
             if settings.display.time_format == "12h":
                 hr_lbl = hr_lbl.replace(":00 ", "").lower()
             hb = draw.textbbox((0, 0), hr_lbl, font=f_hr)
-            draw.text((cx - (hb[2] - hb[0]) / 2, 448), hr_lbl, fill=40, font=f_hr)
+            draw.text((cx - (hb[2] - hb[0]) / 2, 446), hr_lbl, fill=BLACK, font=f_hr)
 
-            draw_icon(draw, slot.condition, (int(cx - 24), 476, int(cx + 24), 524), night=_is_night(slot.time, snapshot))
+            draw_icon(draw, slot.condition, (int(cx - 26), 478, int(cx + 26), 530), night=_is_night(slot.time, snapshot))
 
             t_str = format_temperature(slot.temperature)
             tb = draw.textbbox((0, 0), t_str, font=f_ht)
-            draw.text((cx - (tb[2] - tb[0]) / 2, 530), t_str, fill=BLACK, font=f_ht)
+            draw.text((cx - (tb[2] - tb[0]) / 2, 536), t_str, fill=BLACK, font=f_ht)
 
-            py = 626 - ((slot.temperature - tmin) / span) * 52
+            py = 634 - ((slot.temperature - tmin) / span) * 44
             pts.append((cx, py))
 
             pop = slot.precipitation_probability or 0.0
-            bar_h = round((pop / 100.0) * 34)
-            bx0, bx1 = int(cx - 12), int(cx + 12)
-            draw.rectangle([bx0, 648, bx1, 682], outline=LIGHT_GRAY, width=2)
+            bar_h = round((pop / 100.0) * 30)
+            bx0, bx1 = int(cx - 14), int(cx + 14)
+            draw.rectangle([bx0, 646, bx1, 676], outline=BLACK, width=2)
             if bar_h > 0:
-                draw.rectangle([bx0, 682 - bar_h, bx1, 682], fill=BLACK)
+                draw.rectangle([bx0, 676 - bar_h, bx1, 676], fill=BLACK)
             p_str = f"{round(pop)}%"
             pb = draw.textbbox((0, 0), p_str, font=f_hp)
-            draw.text((cx - (pb[2] - pb[0]) / 2, 688), p_str, fill=40, font=f_hp)
+            draw.text((cx - (pb[2] - pb[0]) / 2, 680), p_str, fill=BLACK, font=f_hp)
 
         if len(pts) >= 2:
-            draw.line(pts, fill=BLACK, width=3)
+            draw.line(pts, fill=BLACK, width=4)
         for px, py in pts:
-            draw.ellipse([px - 5, py - 5, px + 5, py + 5], fill=BLACK, outline=WHITE, width=2)
+            draw.ellipse([px - 6, py - 6, px + 6, py + 6], fill=BLACK, outline=WHITE, width=2)
 
     return img
 
@@ -463,12 +475,109 @@ def _rel_age(pub: datetime | None, now: datetime) -> str:
     return f"{hrs // 24}d ago"
 
 
+class _ArticleParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self._skip_depth = 0
+        self._in_article = 0
+        self._in_main = 0
+        self._in_p = False
+        self._buf: list[str] = []
+        self.article_paras: list[str] = []
+        self.main_paras: list[str] = []
+        self.all_paras: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        t = tag.lower()
+        if t in ("script", "style", "nav", "footer", "aside", "noscript"):
+            self._skip_depth += 1
+            return
+        if t == "article":
+            self._in_article += 1
+        elif t == "main":
+            self._in_main += 1
+        elif t == "p" and self._skip_depth == 0:
+            self._in_p = True
+            self._buf = []
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in ("script", "style", "nav", "footer", "aside", "noscript"):
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if t == "article" and self._in_article > 0:
+            self._in_article -= 1
+        elif t == "main" and self._in_main > 0:
+            self._in_main -= 1
+        elif t == "p" and self._in_p:
+            self._in_p = False
+            txt = _SPACE_RE.sub(" ", "".join(self._buf)).strip()
+            if len(txt) >= 30:
+                self.all_paras.append(txt)
+                if self._in_article > 0:
+                    self.article_paras.append(txt)
+                elif self._in_main > 0:
+                    self.main_paras.append(txt)
+
+    def handle_data(self, data: str) -> None:
+        if self._in_p and self._skip_depth == 0:
+            self._buf.append(data)
+
+
+class _ArticleCache:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[str, tuple[float, list[str]]] = {}
+
+    def get(self, url: str, fallback: str, ttl_seconds: int = 1800) -> list[str]:
+        if not url:
+            return [fallback] if fallback else ["No article content available."]
+        now_m = time.monotonic()
+        with self._lock:
+            cached = self._entries.get(url)
+            if cached and (now_m - cached[0]) < ttl_seconds:
+                return list(cached[1])
+        paras = _fetch_article_paragraphs(url, fallback)
+        with self._lock:
+            self._entries[url] = (now_m, paras)
+            if len(self._entries) > 50:
+                oldest = min(self._entries, key=lambda k: self._entries[k][0])
+                del self._entries[oldest]
+        return list(paras)
+
+
+_ARTICLE_CACHE = _ArticleCache()
+
+
+def _fetch_article_paragraphs(url: str, fallback: str) -> list[str]:
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "lev-neo-dashboard/1.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+        parser = _ArticleParser()
+        parser.feed(raw)
+        paras = parser.article_paras or parser.main_paras or parser.all_paras
+        if paras:
+            return paras[:24]
+    except Exception:
+        pass
+    return [fallback] if fallback else ["Full article unavailable; showing RSS summary."]
+
+
 def render_page_news(settings: Settings, now: datetime) -> Image.Image:
     """Page 4: Daily News (BBC World + Technology + Science)."""
     items, fetched_dt = _NEWS_CACHE.get()
     img = Image.new("L", (CW, CH), WHITE)
     draw = ImageDraw.Draw(img)
-    _draw_chrome(draw, settings, now, page=4, updated_dt=fetched_dt or now)
+    _draw_chrome(
+        draw,
+        settings,
+        now,
+        page=4,
+        updated_dt=fetched_dt or now,
+        foot_left="Tap headline to read  ·  ◀ 5-Day  ·  Today ▶  ·  Home: books",
+    )
 
     f_title = load_font("bold", 26)
     draw.text((24, 76), "DAILY BRIEFING", fill=BLACK, font=f_title)
@@ -500,14 +609,16 @@ def render_page_news(settings: Settings, now: datetime) -> Image.Image:
         if age:
             draw.text((24 + tw + 12, y + 4), age, fill=50, font=f_age)
 
-        hlines = _wrap_lines(draw, item.title, f_head, CW - 48, max_lines=2)
+        hlines = _wrap_lines(draw, item.title, f_head, CW - 76, max_lines=2)
         hy = y + 30
         for ln in hlines:
             draw.text((24, hy), ln, fill=BLACK, font=f_head)
             hy += 27
 
+        draw.text((CW - 38, y + 40), "›", fill=DARK_GRAY, font=f_head)
+
         if item.summary and len(hlines) == 1:
-            slines = _wrap_lines(draw, item.summary, f_desc, CW - 48, max_lines=1)
+            slines = _wrap_lines(draw, item.summary, f_desc, CW - 76, max_lines=1)
             if slines:
                 draw.text((24, hy + 2), slines[0], fill=50, font=f_desc)
 
@@ -515,6 +626,107 @@ def render_page_news(settings: Settings, now: datetime) -> Image.Image:
             draw.line([(24, y + row_h - 8), (CW - 24, y + row_h - 8)], fill=LIGHT_GRAY, width=1)
         y += row_h
 
+    return img
+
+
+def render_page_news_article(
+    settings: Settings,
+    now: datetime,
+    idx: int,
+    article_page: int = 0,
+) -> Image.Image:
+    """Expanded news article reader with pagination."""
+    img, _ = render_page_news_article_with_meta(settings, now, idx, article_page)
+    return img
+
+
+def render_page_news_article_with_meta(
+    settings: Settings,
+    now: datetime,
+    idx: int,
+    article_page: int = 0,
+) -> tuple[Image.Image, int]:
+    """Expanded news article reader returning (image, total_pages)."""
+    items, _ = _NEWS_CACHE.get()
+    img = Image.new("L", (CW, CH), WHITE)
+    draw = ImageDraw.Draw(img)
+
+    if not items:
+        _draw_chrome(draw, settings, now, page=4, updated_dt=now)
+        f_empty = load_font("bold", 24)
+        draw.text((24, 160), "News feeds temporarily unavailable.", fill=50, font=f_empty)
+        return img, 1
+
+    idx = max(0, min(idx, len(items) - 1))
+    item = items[idx]
+    paras = _ARTICLE_CACHE.get(item.link, item.summary)
+
+    f_head = load_font("bold", 28)
+    f_body = load_font("regular", 22)
+    f_bar = load_font("bold", 20)
+    f_sub = load_font("medium", 18)
+    f_foot = load_font("medium", 17)
+
+    hlines = _wrap_lines(draw, item.title, f_head, CW - 48, max_lines=3)
+    body_top = 80 + len(hlines) * 34 + 16
+    line_h = 30
+    para_gap = 14
+    max_body_y = 706
+
+    pages: list[list[tuple[str, int]]] = []
+    cur_lines: list[tuple[str, int]] = []
+    cy = body_top
+    for p_idx, para in enumerate(paras):
+        wrapped = _wrap_lines(draw, para, f_body, CW - 64, max_lines=40)
+        for ln in wrapped:
+            if cy + line_h > max_body_y and cur_lines:
+                pages.append(cur_lines)
+                cur_lines = []
+                cy = body_top
+            cur_lines.append((ln, cy))
+            cy += line_h
+        if p_idx < len(paras) - 1:
+            cy += para_gap
+    if cur_lines or not pages:
+        pages.append(cur_lines)
+
+    total_pages = len(pages)
+    cur_p = max(0, min(article_page, total_pages - 1))
+
+    draw.rectangle([0, 0, CW, 62], fill=BLACK)
+    draw.text((24, 18), "◀ Back to News", fill=WHITE, font=f_bar)
+
+    age = _rel_age(item.published, now)
+    mid_txt = f"{item.source}  ·  {age}" if age else item.source
+    mb = draw.textbbox((0, 0), mid_txt, font=f_sub)
+    draw.text(((CW - (mb[2] - mb[0])) // 2, 20), mid_txt, fill=WHITE, font=f_sub)
+
+    pg_txt = f"Page {cur_p + 1}/{total_pages}"
+    pb = draw.textbbox((0, 0), pg_txt, font=f_sub)
+    draw.text((CW - 24 - (pb[2] - pb[0]), 20), pg_txt, fill=WHITE, font=f_sub)
+
+    hy = 78
+    for ln in hlines:
+        draw.text((24, hy), ln, fill=BLACK, font=f_head)
+        hy += 34
+    draw.line([(24, body_top - 10), (CW - 24, body_top - 10)], fill=BLACK, width=2)
+
+    for ln, ly in pages[cur_p]:
+        draw.text((32, ly), ln, fill=BLACK, font=f_body)
+
+    draw.line([(24, 714), (CW - 24, 714)], fill=LIGHT_GRAY, width=1)
+    draw.text((24, 725), "◀ Prev / Next ▶: turn page   ·   Tap top bar: Back to News", fill=50, font=f_foot)
+    return img, total_pages
+
+
+def render_page_news_article(
+    settings: Settings,
+    now: datetime,
+    idx: int,
+    article_page: int = 0,
+) -> Image.Image:
+    """Expanded news article reader with pagination."""
+    img, _ = render_page_news_article_with_meta(settings, now, idx, article_page)
     return img
 
 
@@ -609,7 +821,13 @@ def _fetch_calendar(now: datetime) -> tuple[list[CalEvent], set[date]]:
         return [], set()
 
 
-def render_page_calendar(settings: Settings, now: datetime) -> Image.Image:
+def render_page_calendar(
+    settings: Settings,
+    now: datetime,
+    tap_row: int | None = None,
+    tap_col: int | None = None,
+    tap_y: int | None = None,
+) -> Image.Image:
     """Page 2: Month Calendar + Upcoming Schedule."""
     events, event_days, fetched_dt = _CAL_CACHE.get(now)
     img = Image.new("L", (CW, CH), WHITE)
@@ -624,6 +842,15 @@ def render_page_calendar(settings: Settings, now: datetime) -> Image.Image:
 
     cal_obj = calendar.Calendar(firstweekday=6)
     weeks = cal_obj.monthdatescalendar(now.year, now.month)
+    row_h = 84 if len(weeks) <= 5 else 72
+    today_d = now.date()
+    if tap_row is None and tap_y is not None:
+        tap_row = max(0, min((tap_y - 166) // row_h, len(weeks) - 1))
+    if tap_row is not None and tap_col is not None and 0 <= tap_row < len(weeks) and 0 <= tap_col < 7:
+        selected_day = weeks[tap_row][tap_col]
+    else:
+        selected_day = today_d
+
     f_wd = load_font("bold", 15)
     f_dom = load_font("bold", 20)
 
@@ -635,8 +862,6 @@ def render_page_calendar(settings: Settings, now: datetime) -> Image.Image:
         draw.text((cx - (wb[2] - wb[0]) / 2, 124), wd, fill=50, font=f_wd)
     draw.line([(24, 150), (374, 150)], fill=BLACK, width=1)
 
-    row_h = 84 if len(weeks) <= 5 else 72
-    today_d = now.date()
     for ri, wk in enumerate(weeks):
         ry = 166 + ri * row_h
         for ci, d_obj in enumerate(wk):
@@ -650,6 +875,8 @@ def render_page_calendar(settings: Settings, now: datetime) -> Image.Image:
                 draw.ellipse([cx - 19, ry - 4, cx + 19, ry + 34], fill=BLACK)
                 draw.text((cx - dw / 2, ry + 4), d_str, fill=WHITE, font=f_dom)
             else:
+                if d_obj == selected_day:
+                    draw.ellipse([cx - 19, ry - 4, cx + 19, ry + 34], outline=BLACK, width=3)
                 ink = BLACK if in_month else LIGHT_GRAY
                 draw.text((cx - dw / 2, ry + 4), d_str, fill=ink, font=f_dom)
 
@@ -657,10 +884,12 @@ def render_page_calendar(settings: Settings, now: datetime) -> Image.Image:
                 draw.ellipse([cx - 3, ry + 32, cx + 3, ry + 38], fill=BLACK)
 
     f_stitle = load_font("bold", 26)
-    draw.text((412, 78), "UPCOMING SCHEDULE", fill=BLACK, font=f_stitle)
+    sched_hdr = "UPCOMING SCHEDULE" if selected_day == today_d else f"FROM {selected_day:%b %-d}".upper()
+    draw.text((412, 78), sched_hdr, fill=BLACK, font=f_stitle)
     draw.line([(412, 114), (CW - 24, 114)], fill=BLACK, width=2)
 
-    if not events:
+    filtered_events = [e for e in events if e.day >= selected_day]
+    if not filtered_events:
         f_empty = load_font("bold", 22)
         draw.text((412, 150), "No upcoming events in the next 3 weeks.", fill=50, font=f_empty)
         return img
@@ -672,7 +901,7 @@ def render_page_calendar(settings: Settings, now: datetime) -> Image.Image:
     y = 128
     max_y = 694
     last_day: date | None = None
-    for ev in events:
+    for ev in filtered_events:
         if ev.day != last_day:
             if last_day is not None:
                 y += 8

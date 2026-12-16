@@ -6,3 +6,4 @@ config.yaml
 wifi.conf
 weather.conf
 *.bmp
+device/src/lev-helper

@@ -1,0 +1,17 @@
+[Unit]
+Description=Paperwhite Weather Dashboard Service (Lev Neo)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=youruser
+Group=youruser
+WorkingDirectory=/opt/paperwhite-weather
+EnvironmentFile=/opt/paperwhite-weather/.env
+ExecStart=/opt/paperwhite-weather/.venv/bin/paperwhite serve
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

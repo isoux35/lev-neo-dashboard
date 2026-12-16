@@ -1,0 +1,18 @@
+location:
+  name: "New York, NY"
+  latitude: 40.7128
+  longitude: -74.0060
+  timezone: America/New_York
+
+units:
+  temperature: celsius
+  wind: kmh
+
+display:
+  skin: lev-daily
+  orientation: landscape
+  landscape_rotation: ccw
+  width: 718
+  height: 1024
+  time_format: 12h
+  refresh_minutes: 15
